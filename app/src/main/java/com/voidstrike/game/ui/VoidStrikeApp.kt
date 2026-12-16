@@ -149,22 +149,33 @@ private fun GameLevelScreen(level: Int, onComplete: () -> Unit, onExit: () -> Un
     val bossRequired = if (isBossLevel) 1 else 0
 
     DisposableEffect(Unit) { onDispose { audio.release() } }
+    LaunchedEffect(level, gameOver, won) {
+        if (gameOver || won) return@LaunchedEffect
+        var note = 0
+        while (!gameOver && !won) { audio.musicTick(note++); delay(720) }
+    }
 
     LaunchedEffect(level, gameOver, won) {
         if (gameOver || won) return@LaunchedEffect
         var spawnClock = 0
         var fireClock = 0
+        var hostileClock = 0
         var secondClock = 0
         while (!gameOver && !won) {
             delay(16)
             spawnClock += 16
             fireClock += 16
+            hostileClock += 16
             secondClock += 16
             if (secondClock >= 1000) { elapsed++; secondClock = 0 }
             if (fireClock >= 300) {
                 shots.add(Shot(shipX, .80f))
                 fireClock = 0
                 audio.shot()
+            }
+            if (hostileClock >= (1500 - level * 15).coerceAtLeast(650)) {
+                enemies.filter { it.y > 0f }.randomOrNull()?.let { hostileShots.add(EnemyShot(it.x, it.y)) }
+                hostileClock = 0
             }
             val maxEnemies = if (isBossLevel) 1 else 4
             val spawnDelay = (1150 - level * 12).coerceAtLeast(420)
@@ -193,10 +204,9 @@ private fun GameLevelScreen(level: Int, onComplete: () -> Unit, onExit: () -> Un
                     if (hp > 0) remainingEnemies.add(enemy.copy(hp = hp))
                     else { kills++; audio.explosion() }
                 }
-                if (enemy.y > .88f && abs(enemy.x - shipX) < .10f) {
+                if (enemy.y > .91f) {
                     remainingEnemies.remove(enemy)
-                    lives--
-                    audio.damage()
+                    if (abs(enemy.x - shipX) < .16f) { lives--; audio.damage() }
                 }
             }
             shots.clear(); shots.addAll(remainingShots)
@@ -300,5 +310,6 @@ private class GameAudio(context: Context) {
     fun explosion() { tone.startTone(ToneGenerator.TONE_PROP_NACK, 130) }
     fun damage() { tone.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 180) }
     fun victory() { tone.startTone(ToneGenerator.TONE_PROP_ACK, 350) }
+    fun musicTick(step: Int) { tone.startTone(intArrayOf(ToneGenerator.TONE_DTMF_1, ToneGenerator.TONE_DTMF_3, ToneGenerator.TONE_DTMF_5, ToneGenerator.TONE_DTMF_3)[step % 4], 90) }
     fun release() { tone.release() }
 }
