@@ -1,8 +1,13 @@
 package com.voidstrike.game.ui
 
+import android.content.Context
+import android.media.AudioManager
+import android.media.ToneGenerator
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -10,53 +15,70 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.voidstrike.game.data.ProgressStore
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.random.Random
 
 private val VoidBlack = Color(0xFF08090B)
 private val VoidPanel = Color(0xFF15171C)
 private val VoidYellow = Color(0xFFFFD21F)
 private val VoidRed = Color(0xFFE53935)
+private val VoidCyan = Color(0xFF46D9FF)
 
 @Composable
 fun VoidStrikeApp() {
-    var unlocked by remember { mutableIntStateOf(1) }
+    val context = LocalContext.current
+    val store = remember { ProgressStore(context) }
+    val unlocked by store.unlockedLevel.collectAsState(initial = 1)
+    val scope = rememberCoroutineScope()
     var selected by remember { mutableIntStateOf(1) }
     var playing by remember { mutableStateOf(false) }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = VoidBlack) {
+    LaunchedEffect(unlocked) { if (selected > unlocked) selected = unlocked }
+
+    Surface(Modifier.fillMaxSize(), color = VoidBlack) {
         Box {
             Starfield()
             if (playing) {
                 GameLevelScreen(
                     level = selected,
                     onComplete = {
-                        unlocked = maxOf(unlocked, (selected + 1).coerceAtMost(50))
+                        scope.launch { store.completeLevel(selected) }
                         playing = false
                     },
                     onExit = { playing = false }
                 )
             } else {
                 Column(
-                    modifier = Modifier.fillMaxSize().padding(20.dp),
+                    Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(18.dp))
                     Text("VOID", color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Black, letterSpacing = 7.sp)
                     Text("STRIKE", color = VoidYellow, fontSize = 42.sp, fontWeight = FontWeight.Black, letterSpacing = 7.sp)
-                    Text("DEFENDE EL SECTOR", color = Color.LightGray, letterSpacing = 3.sp)
-                    Spacer(Modifier.height(24.dp))
-                    Text("SELECCIONA UN NIVEL", color = VoidYellow, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(12.dp))
+                    Text("DEFENDE EL SECTOR", color = Color.LightGray, letterSpacing = 3.sp, fontSize = 11.sp)
+                    Spacer(Modifier.height(20.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("SELECCIONA UN NIVEL", color = VoidYellow, fontWeight = FontWeight.Bold)
+                        Text("$unlocked / 50", color = Color.LightGray)
+                    }
+                    Spacer(Modifier.height(10.dp))
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(5),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(9.dp),
                         horizontalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
@@ -69,8 +91,8 @@ fun VoidStrikeApp() {
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
-                                        if (available) level.toString() else "🔒",
-                                        color = if (level == selected) Color.Black else if (available) Color.White else Color.Gray,
+                                        if (available) level.toString() else "×",
+                                        color = if (level == selected) Color.Black else if (available) Color.White else Color.DarkGray,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -83,7 +105,7 @@ fun VoidStrikeApp() {
                         colors = ButtonDefaults.buttonColors(containerColor = VoidYellow, contentColor = Color.Black),
                         modifier = Modifier.fillMaxWidth().height(54.dp)
                     ) { Text("JUGAR NIVEL $selected", fontWeight = FontWeight.Black) }
-                    Text("PROGRESO: $unlocked / 50", color = Color.LightGray, modifier = Modifier.padding(top = 12.dp))
+                    Text("NIVELES DESBLOQUEADOS: $unlocked / 50", color = Color.LightGray, modifier = Modifier.padding(top = 10.dp), fontSize = 12.sp)
                 }
             }
         }
@@ -94,53 +116,189 @@ fun VoidStrikeApp() {
 private fun Starfield() {
     Canvas(Modifier.fillMaxSize()) {
         val random = Random(41)
-        repeat(115) {
+        repeat(130) {
             val x = random.nextFloat() * size.width
             val y = random.nextFloat() * size.height
-            val radius = random.nextFloat() * 1.8f + 0.4f
-            drawCircle(if (it % 9 == 0) VoidYellow.copy(alpha = .7f) else Color.White.copy(alpha = .55f), radius, Offset(x, y))
+            val r = random.nextFloat() * 1.7f + .35f
+            drawCircle(if (it % 11 == 0) VoidYellow.copy(alpha = .75f) else Color.White.copy(alpha = .5f), r, Offset(x, y))
         }
     }
 }
+
+private data class Enemy(val id: Int, val x: Float, val y: Float, val hp: Int, val boss: Boolean)
+private data class Shot(val x: Float, val y: Float)
+private data class EnemyShot(val x: Float, val y: Float)
 
 @Composable
 private fun GameLevelScreen(level: Int, onComplete: () -> Unit, onExit: () -> Unit) {
-    var hits by remember(level) { mutableIntStateOf(0) }
-    Box(Modifier.fillMaxSize().background(Color.Transparent).padding(20.dp)) {
-        Column(Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("NIVEL $level / 50", color = VoidYellow, fontSize = 24.sp, fontWeight = FontWeight.Black)
-            Text("SECTOR HOSTIL", color = Color.LightGray)
-        }
-        Canvas(Modifier.fillMaxWidth().height(360.dp).align(Alignment.Center)) {
-            val cx = size.width / 2f
-            drawPolygonShip(Offset(cx, size.height * .78f), VoidYellow)
-            repeat((3 + level / 5).coerceAtMost(12)) { index ->
-                val x = size.width * (0.12f + index * (0.76f / ((3 + level / 5).coerceAtMost(12))))
-                val y = size.height * (.16f + (index % 2) * .13f)
-                drawCircle(if (index % 3 == 0) VoidRed else VoidYellow, 13f + (level.coerceAtMost(20)), Offset(x, y))
-                drawCircle(VoidBlack, 5f, Offset(x, y))
+    val context = LocalContext.current
+    val audio = remember { GameAudio(context) }
+    val enemies = remember(level) { mutableStateListOf<Enemy>() }
+    val shots = remember(level) { mutableStateListOf<Shot>() }
+    val hostileShots = remember(level) { mutableStateListOf<EnemyShot>() }
+    var shipX by remember(level) { mutableFloatStateOf(.5f) }
+    var kills by remember(level) { mutableIntStateOf(0) }
+    var lives by remember(level) { mutableIntStateOf(3) }
+    var fire by remember { mutableStateOf(true) }
+    var gameOver by remember { mutableStateOf(false) }
+    var won by remember { mutableStateOf(false) }
+    var nextId by remember { mutableIntStateOf(0) }
+    var elapsed by remember { mutableIntStateOf(0) }
+    val target = 12 + level * 2
+    val isBossLevel = level % 5 == 0
+    val bossRequired = if (isBossLevel) 1 else 0
+
+    DisposableEffect(Unit) { onDispose { audio.release() } }
+
+    LaunchedEffect(level, gameOver, won) {
+        if (gameOver || won) return@LaunchedEffect
+        var spawnClock = 0
+        var fireClock = 0
+        var secondClock = 0
+        while (!gameOver && !won) {
+            delay(16)
+            spawnClock += 16
+            fireClock += 16
+            secondClock += 16
+            if (secondClock >= 1000) { elapsed++; secondClock = 0 }
+            if (fireClock >= 300) {
+                shots.add(Shot(shipX, .80f))
+                fireClock = 0
+                audio.shot()
+            }
+            val maxEnemies = if (isBossLevel) 1 else 4
+            val spawnDelay = (1150 - level * 12).coerceAtLeast(420)
+            if (spawnClock >= spawnDelay && kills + enemies.size < target + bossRequired && enemies.size < maxEnemies) {
+                val boss = isBossLevel && kills >= target
+                enemies.add(Enemy(nextId++, Random.nextFloat() * .78f + .11f, -.08f, if (boss) 12 + level else 1, boss))
+                spawnClock = 0
+            }
+
+            val movedEnemies = enemies.map { it.copy(y = it.y + if (it.boss) .0022f + level * .000025f else .0032f + level * .000035f) }
+            enemies.clear()
+            enemies.addAll(movedEnemies)
+            val movedShots = shots.map { it.copy(y = it.y - .025f) }.filter { it.y > -.08f }
+            shots.clear(); shots.addAll(movedShots)
+            val movedHostile = hostileShots.map { it.copy(y = it.y + .009f) }.filter { it.y < 1.08f }
+            hostileShots.clear(); hostileShots.addAll(movedHostile)
+
+            val remainingEnemies = enemies.toMutableList()
+            val remainingShots = shots.toMutableList()
+            for (enemy in enemies) {
+                val hit = shots.firstOrNull { abs(it.x - enemy.x) < if (enemy.boss) .12f else .075f && abs(it.y - enemy.y) < .075f }
+                if (hit != null) {
+                    remainingShots.remove(hit)
+                    val hp = enemy.hp - 1
+                    remainingEnemies.remove(enemy)
+                    if (hp > 0) remainingEnemies.add(enemy.copy(hp = hp))
+                    else { kills++; audio.explosion() }
+                }
+                if (enemy.y > .88f && abs(enemy.x - shipX) < .10f) {
+                    remainingEnemies.remove(enemy)
+                    lives--
+                    audio.damage()
+                }
+            }
+            shots.clear(); shots.addAll(remainingShots)
+            enemies.clear(); enemies.addAll(remainingEnemies)
+            if (hostileShots.any { it.y > .78f && abs(it.x - shipX) < .07f }) {
+                hostileShots.removeAll { it.y > .78f && abs(it.x - shipX) < .07f }
+                lives--
+                audio.damage()
+            }
+            if (lives <= 0) gameOver = true
+            if (kills >= target + bossRequired && enemies.isEmpty()) {
+                won = true
+                audio.victory()
             }
         }
-        Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("OBJETIVOS: $hits / 10", color = Color.White)
-            Button(
-                onClick = { hits++; if (hits >= 10) onComplete() },
-                colors = ButtonDefaults.buttonColors(containerColor = VoidYellow, contentColor = Color.Black),
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("DISPARAR", fontWeight = FontWeight.Black) }
-            TextButton(onClick = onExit) { Text("VOLVER A NIVELES", color = VoidRed) }
+    }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("NIVEL $level / 50", color = VoidYellow, fontWeight = FontWeight.Black, fontSize = 20.sp)
+            Text("♥ ".repeat(lives.coerceAtLeast(0)), color = VoidRed, fontWeight = FontWeight.Bold)
         }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("OBJETIVOS  $kills / ${target + bossRequired}", color = Color.White, fontSize = 12.sp)
+            Text("TIEMPO  ${elapsed}s", color = Color.LightGray, fontSize = 12.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            Canvas(
+                Modifier.fillMaxSize()
+                    .pointerInput(gameOver, won) {
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            shipX = (shipX + drag.x / size.width).coerceIn(.06f, .94f)
+                        }
+                    }
+                    .pointerInput(gameOver, won) {
+                        detectTapGestures { shipX = (it.x / size.width).coerceIn(.06f, .94f) }
+                    }
+            ) {
+                val w = size.width; val h = size.height
+                enemies.forEach { enemy ->
+                    val p = Offset(enemy.x * w, enemy.y * h)
+                    if (enemy.boss) {
+                        drawCircle(VoidRed, 32f, p)
+                        drawCircle(VoidYellow, 20f, p)
+                        drawCircle(VoidBlack, 9f, p)
+                        drawRect(VoidRed, Offset(p.x - 38f, p.y - 45f), androidx.compose.ui.geometry.Size(76f, 5f))
+                        drawRect(VoidYellow, Offset(p.x - 38f, p.y - 45f), androidx.compose.ui.geometry.Size(76f * enemy.hp / (12f + level), 5f))
+                    } else {
+                        val path = Path().apply {
+                            moveTo(p.x, p.y + 17f); lineTo(p.x - 17f, p.y - 13f)
+                            lineTo(p.x, p.y - 5f); lineTo(p.x + 17f, p.y - 13f); close()
+                        }
+                        drawPath(path, if (enemy.id % 2 == 0) VoidRed else VoidCyan)
+                        drawCircle(VoidBlack, 4f, p)
+                    }
+                }
+                shots.forEach { drawRoundRect(VoidYellow, Offset(it.x * w - 2.5f, it.y * h), androidx.compose.ui.geometry.Size(5f, 18f), androidx.compose.ui.geometry.CornerRadius(4f)) }
+                hostileShots.forEach { drawCircle(VoidRed, 5f, Offset(it.x * w, it.y * h)) }
+                val center = Offset(shipX * w, h * .88f)
+                val ship = Path().apply {
+                    moveTo(center.x, center.y - 28f); lineTo(center.x - 22f, center.y + 22f)
+                    lineTo(center.x, center.y + 12f); lineTo(center.x + 22f, center.y + 22f); close()
+                }
+                drawPath(ship, VoidYellow)
+                drawCircle(VoidCyan, 5f, Offset(center.x, center.y + 2f))
+                drawCircle(VoidRed.copy(alpha = .7f), 5f, Offset(center.x - 8f, center.y + 25f))
+                drawCircle(VoidRed.copy(alpha = .7f), 5f, Offset(center.x + 8f, center.y + 25f))
+            }
+            if (gameOver || won) {
+                Surface(
+                    Modifier.align(Alignment.Center).fillMaxWidth(.86f),
+                    color = VoidPanel, shape = RoundedCornerShape(18.dp), tonalElevation = 8.dp
+                ) {
+                    Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(if (won) "SECTOR LIBERADO" else "NAVE DESTRUIDA", color = if (won) VoidYellow else VoidRed, fontWeight = FontWeight.Black, fontSize = 22.sp)
+                        Text(if (won) "Nivel $level completado" else "Alcanzaste $kills objetivos", color = Color.White)
+                        Spacer(Modifier.height(12.dp))
+                        Button(
+                            onClick = { if (won) onComplete() else { onExit() } },
+                            colors = ButtonDefaults.buttonColors(containerColor = VoidYellow, contentColor = Color.Black)
+                        ) { Text(if (won) "CONTINUAR" else "VOLVER A NIVELES") }
+                        if (gameOver) TextButton(onClick = onExit) { Text("SALIR", color = VoidRed) }
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = { shipX = (shipX - .12f).coerceAtLeast(.06f) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = VoidPanel)) { Text("◀", color = VoidYellow, fontSize = 20.sp) }
+            Button(onClick = { shots.add(Shot(shipX, .80f)); audio.shot() }, modifier = Modifier.weight(1.4f), colors = ButtonDefaults.buttonColors(containerColor = VoidYellow, contentColor = Color.Black), enabled = !gameOver && !won) { Text("DISPARAR", fontWeight = FontWeight.Black) }
+            Button(onClick = { shipX = (shipX + .12f).coerceAtMost(.94f) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = VoidPanel)) { Text("▶", color = VoidYellow, fontSize = 20.sp) }
+        }
+        TextButton(onClick = onExit, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("PAUSAR / VOLVER", color = VoidRed) }
     }
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPolygonShip(center: Offset, color: Color) {
-    val path = androidx.compose.ui.graphics.Path().apply {
-        moveTo(center.x, center.y - 42f)
-        lineTo(center.x - 30f, center.y + 30f)
-        lineTo(center.x, center.y + 15f)
-        lineTo(center.x + 30f, center.y + 30f)
-        close()
-    }
-    drawPath(path, color)
-    drawCircle(Color.White, 5f, Offset(center.x, center.y + 2f))
+private class GameAudio(context: Context) {
+    private val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 65)
+    fun shot() { tone.startTone(ToneGenerator.TONE_PROP_BEEP, 55) }
+    fun explosion() { tone.startTone(ToneGenerator.TONE_PROP_NACK, 130) }
+    fun damage() { tone.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 180) }
+    fun victory() { tone.startTone(ToneGenerator.TONE_PROP_ACK, 350) }
+    fun release() { tone.release() }
 }
