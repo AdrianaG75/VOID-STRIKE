@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -26,6 +25,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import com.voidstrike.game.data.ProgressStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -114,11 +119,13 @@ fun VoidStrikeApp() {
 
 @Composable
 private fun Starfield() {
+    val transition = rememberInfiniteTransition(label = "starfield")
+    val scroll by transition.animateFloat(initialValue = 0f, targetValue = 1f, animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Restart), label = "star-scroll")
     Canvas(Modifier.fillMaxSize()) {
         val random = Random(41)
         repeat(130) {
             val x = random.nextFloat() * size.width
-            val y = random.nextFloat() * size.height
+            val y = (random.nextFloat() * size.height + scroll * size.height) % size.height
             val r = random.nextFloat() * 1.7f + .35f
             drawCircle(if (it % 11 == 0) VoidYellow.copy(alpha = .75f) else Color.White.copy(alpha = .5f), r, Offset(x, y))
         }
@@ -139,7 +146,6 @@ private fun GameLevelScreen(level: Int, onComplete: () -> Unit, onExit: () -> Un
     var shipX by remember(level) { mutableFloatStateOf(.5f) }
     var kills by remember(level) { mutableIntStateOf(0) }
     var lives by remember(level) { mutableIntStateOf(3) }
-    var fire by remember { mutableStateOf(true) }
     var gameOver by remember { mutableStateOf(false) }
     var won by remember { mutableStateOf(false) }
     var nextId by remember { mutableIntStateOf(0) }
@@ -181,11 +187,14 @@ private fun GameLevelScreen(level: Int, onComplete: () -> Unit, onExit: () -> Un
             val spawnDelay = (1150 - level * 12).coerceAtLeast(420)
             if (spawnClock >= spawnDelay && kills + enemies.size < target + bossRequired && enemies.size < maxEnemies) {
                 val boss = isBossLevel && kills >= target
-                enemies.add(Enemy(nextId++, Random.nextFloat() * .78f + .11f, -.08f, if (boss) 12 + level else 1, boss))
+                enemies.add(Enemy(nextId++, Random.nextFloat() * .78f + .11f, -.08f, if (boss) 12 + level else if (nextId % 3 == 0) 2 else 1, boss))
                 spawnClock = 0
             }
 
-            val movedEnemies = enemies.map { it.copy(y = it.y + if (it.boss) .0022f + level * .000025f else .0032f + level * .000035f) }
+            val movedEnemies = enemies.map { enemy ->
+                val speed = if (enemy.boss) .0022f + level * .000025f else .0032f + level * .000035f + (enemy.id % 3) * .00045f
+                enemy.copy(x = (enemy.x + kotlin.math.sin(enemy.y * 18f + enemy.id) * (if (enemy.boss) .0007f else .0018f)).coerceIn(.08f, .92f), y = enemy.y + speed)
+            }
             enemies.clear()
             enemies.addAll(movedEnemies)
             val movedShots = shots.map { it.copy(y = it.y - .025f) }.filter { it.y > -.08f }
@@ -196,7 +205,7 @@ private fun GameLevelScreen(level: Int, onComplete: () -> Unit, onExit: () -> Un
             val remainingEnemies = enemies.toMutableList()
             val remainingShots = shots.toMutableList()
             for (enemy in enemies) {
-                val hit = shots.firstOrNull { abs(it.x - enemy.x) < if (enemy.boss) .12f else .075f && abs(it.y - enemy.y) < .075f }
+                val hit = shots.firstOrNull { abs(it.x - enemy.x) < (if (enemy.boss) .12f else .075f) && abs(it.y - enemy.y) < .075f }
                 if (hit != null) {
                     remainingShots.remove(hit)
                     val hp = enemy.hp - 1
