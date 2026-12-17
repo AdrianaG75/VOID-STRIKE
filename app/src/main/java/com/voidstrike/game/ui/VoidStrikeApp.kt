@@ -182,7 +182,7 @@ private fun GameLevelScreen(level: Int, onComplete: () -> Unit, onExit: () -> Un
             if (hostileClock >= (1500 - level * 15).coerceAtLeast(650)) {
                 enemies.filter { it.y > 0f }.randomOrNull()?.let { shooter ->
                     if (shooter.boss) {
-                        val spread = if (shooter.hp <= (12 + level) / 2) .035f else .022f
+                        val spread = if (shooter.hp <= (12 + level) / 2) .0025f else .0015f
                         hostileShots.add(EnemyShot(shooter.x, shooter.y, -spread))
                         hostileShots.add(EnemyShot(shooter.x, shooter.y))
                         hostileShots.add(EnemyShot(shooter.x, shooter.y, spread))
