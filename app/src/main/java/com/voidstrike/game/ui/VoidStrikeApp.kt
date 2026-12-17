@@ -307,7 +307,7 @@ private fun GameLevelScreen(level: Int, onComplete: () -> Unit, onExit: () -> Un
                         Text(if (won) "Nivel $level completado" else "Alcanzaste $kills objetivos", color = Color.White)
                         Spacer(Modifier.height(12.dp))
                         Button(
-                            onClick = { if (won) onComplete() else { onExit() } },
+                            onClick = { if (won) { audio.unlock(); onComplete() } else { onExit() } },
                             colors = ButtonDefaults.buttonColors(containerColor = VoidYellow, contentColor = Color.Black)
                         ) { Text(if (won) "CONTINUAR" else "VOLVER A NIVELES") }
                         if (gameOver) TextButton(onClick = onExit) { Text("SALIR", color = VoidRed) }
@@ -330,6 +330,7 @@ private class GameAudio(context: Context) {
     fun explosion() { tone.startTone(ToneGenerator.TONE_PROP_NACK, 130) }
     fun damage() { tone.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 180) }
     fun victory() { tone.startTone(ToneGenerator.TONE_PROP_ACK, 350) }
+    fun unlock() { tone.startTone(ToneGenerator.TONE_PROP_ACK, 220) }
     fun musicTick(step: Int) { tone.startTone(intArrayOf(ToneGenerator.TONE_DTMF_1, ToneGenerator.TONE_DTMF_3, ToneGenerator.TONE_DTMF_5, ToneGenerator.TONE_DTMF_3)[step % 4], 90) }
     fun release() { tone.release() }
 }
