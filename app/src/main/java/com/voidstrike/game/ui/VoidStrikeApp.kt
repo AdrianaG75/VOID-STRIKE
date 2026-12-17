@@ -134,7 +134,7 @@ private fun Starfield() {
 
 private data class Enemy(val id: Int, val x: Float, val y: Float, val hp: Int, val boss: Boolean)
 private data class Shot(val x: Float, val y: Float)
-private data class EnemyShot(val x: Float, val y: Float)
+private data class EnemyShot(val x: Float, val y: Float, val dx: Float = 0f)
 
 @Composable
 private fun GameLevelScreen(level: Int, onComplete: () -> Unit, onExit: () -> Unit) {
@@ -180,7 +180,14 @@ private fun GameLevelScreen(level: Int, onComplete: () -> Unit, onExit: () -> Un
                 audio.shot()
             }
             if (hostileClock >= (1500 - level * 15).coerceAtLeast(650)) {
-                enemies.filter { it.y > 0f }.randomOrNull()?.let { hostileShots.add(EnemyShot(it.x, it.y)) }
+                enemies.filter { it.y > 0f }.randomOrNull()?.let { shooter ->
+                    if (shooter.boss) {
+                        val spread = if (shooter.hp <= (12 + level) / 2) .035f else .022f
+                        hostileShots.add(EnemyShot(shooter.x, shooter.y, -spread))
+                        hostileShots.add(EnemyShot(shooter.x, shooter.y))
+                        hostileShots.add(EnemyShot(shooter.x, shooter.y, spread))
+                    } else hostileShots.add(EnemyShot(shooter.x, shooter.y))
+                }
                 hostileClock = 0
             }
             val maxEnemies = if (isBossLevel) 1 else 4
@@ -199,7 +206,7 @@ private fun GameLevelScreen(level: Int, onComplete: () -> Unit, onExit: () -> Un
             enemies.addAll(movedEnemies)
             val movedShots = shots.map { it.copy(y = it.y - .025f) }.filter { it.y > -.08f }
             shots.clear(); shots.addAll(movedShots)
-            val movedHostile = hostileShots.map { it.copy(y = it.y + .009f) }.filter { it.y < 1.08f }
+            val movedHostile = hostileShots.map { it.copy(x = (it.x + it.dx).coerceIn(.02f, .98f), y = it.y + .009f) }.filter { it.y < 1.08f }
             hostileShots.clear(); hostileShots.addAll(movedHostile)
 
             val remainingEnemies = enemies.toMutableList()
@@ -267,10 +274,14 @@ private fun GameLevelScreen(level: Int, onComplete: () -> Unit, onExit: () -> Un
                         drawRect(VoidYellow, Offset(p.x - 38f, p.y - 45f), androidx.compose.ui.geometry.Size(76f * enemy.hp / (12f + level), 5f))
                     } else {
                         val path = Path().apply {
-                            moveTo(p.x, p.y + 17f); lineTo(p.x - 17f, p.y - 13f)
-                            lineTo(p.x, p.y - 5f); lineTo(p.x + 17f, p.y - 13f); close()
+                            when (enemy.id % 3) {
+                                0 -> { moveTo(p.x, p.y + 17f); lineTo(p.x - 17f, p.y - 13f); lineTo(p.x, p.y - 5f); lineTo(p.x + 17f, p.y - 13f) }
+                                1 -> { moveTo(p.x, p.y - 18f); lineTo(p.x + 18f, p.y); lineTo(p.x, p.y + 18f); lineTo(p.x - 18f, p.y) }
+                                else -> { moveTo(p.x - 20f, p.y - 10f); lineTo(p.x, p.y + 15f); lineTo(p.x + 20f, p.y - 10f); lineTo(p.x + 8f, p.y - 4f); lineTo(p.x, p.y - 15f); lineTo(p.x - 8f, p.y - 4f) }
+                            }
+                            close()
                         }
-                        drawPath(path, if (enemy.id % 2 == 0) VoidRed else VoidCyan)
+                        drawPath(path, when (enemy.id % 3) { 0 -> VoidRed; 1 -> VoidCyan; else -> Color(0xFFB56CFF) })
                         drawCircle(VoidBlack, 4f, p)
                     }
                 }
